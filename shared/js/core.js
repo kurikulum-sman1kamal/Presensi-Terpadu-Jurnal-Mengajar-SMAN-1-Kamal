@@ -71,7 +71,7 @@
     if (!online() && o.queue) { Queue.add({ action, data, reqId, label: o.label || action }); App.toast('Disimpan di antrean. Dikirim saat online.', 'warn'); return { success: true, queued: true, data: null }; }
     const r = await App.api(action, data, { reqId, retry: 2 });
     if (!r.success && r.code === 'NET' && o.queue) { Queue.add({ action, data, reqId, label: o.label || action }); App.toast('Koneksi terputus — masuk antrean.', 'warn'); return { success: true, queued: true, data: null }; }
-    if (r.success) App.invalidate(o.invalidate);
+    if (r.success) { App.invalidate(o.invalidate); softAt = Date.now() + 1; }   // data di menu lain mungkin ikut berubah → segarkan di latar
     return r;
   };
   App.batch = async function (calls) {
@@ -100,28 +100,31 @@
   function offlineBar() { let b = $('.offline-pill'); if (!online()) { if (!b) { b = document.createElement('div'); b.className = 'offline-pill'; b.textContent = 'Offline — data tersimpan akan dikirim saat tersambung'; document.body.prepend(b); } } else if (b) b.remove(); }
 
   /* ---------- SWR cache ---------- */
-  const mem = {}, pend = {};
+  let softAt = 0; const mem = {}, pend = {}, inv = [];   // inv: penanda "basi sejak" per awalan kunci — memaksa muat ulang walau salinan tersimpan (localStorage) masih dalam TTL
   /** swr(key, fetcher, {ttl detik, onData(data,fromCache), force}) — tampil dari cache instan, segarkan di latar bila lewat TTL. */
   App.swr = function (key, fetcher, o) {
     o = o || {}; const ttl = (o.ttl == null ? 60 : o.ttl) * 1000, sk = 'c:' + key;
-    let ent = mem[key] || (mem[key] = App.store.get(sk, null));
-    const fresh = ent && (Date.now() - ent.t) < ttl && !o.force;
+    let ent = mem[key] || (mem[key] = App.store.get(sk, null)), basi = null;
+    const staleAt = inv.reduce((m, x) => key.indexOf(x.p) === 0 ? Math.max(m, x.t) : m, 0);
+    if (ent && ent.t <= staleAt) { basi = ent; ent = null; delete mem[key]; }   // diinvalidasi oleh penulisan: jangan tampilkan salinan lama
+    const lunak = ent && !/^(master\.meta|ref\.|config\.publik|laporan\.daftar)/.test(key) && ent.t <= softAt;   // ada penulisan sejak salinan ini: tampilkan dulu, segarkan di latar
+    const fresh = ent && !lunak && (Date.now() - ent.t) < ttl && !o.force;
     if (ent && o.onData) o.onData(ent.d, true);
     if (fresh) return Promise.resolve(ent.d);
     if (pend[key]) return pend[key];
     return pend[key] = Promise.resolve(fetcher()).then(res => {
       delete pend[key];
-      if (res && res.success === false) { if (!ent && o.onError) o.onError(res); return ent ? ent.d : null; }
+      if (res && res.success === false) { if (!ent && basi && o.onData) o.onData(basi.d, true); else if (!ent && o.onError) o.onError(res); return ent ? ent.d : null; }
       const d = res && res.success !== undefined ? res.data : res, same = ent && App.hash(ent.d) === App.hash(d);
       mem[key] = { t: Date.now(), d }; try { App.store.set(sk, mem[key]); } catch (e) { }
       if (o.onData && !same) o.onData(d, false);
       return d;
-    }).catch(e => { delete pend[key]; return ent ? ent.d : null; });
+    }).catch(e => { delete pend[key]; if (!ent && basi && o.onData) { o.onData(basi.d, true); return basi.d; } return ent ? ent.d : null; });
   };
   /** Ambil data endpoint dengan SWR: App.get('jadwal.hari_ini', {tgl}, {ttl, onData}). */
   App.get = (action, data, o) => App.swr(action + ':' + JSON.stringify(data || {}), () => App.api(action, data, { quiet: !!(o && o.quiet) }), o);
-  App.invalidate = pref => { if (!pref) { Object.keys(mem).forEach(k => delete mem[k]); } else [].concat(pref).forEach(p => Object.keys(mem).forEach(k => { if (k.indexOf(p) === 0) delete mem[k]; })); };
-  App.purgeCache = () => { Object.keys(mem).forEach(k => delete mem[k]); };
+  App.invalidate = pref => { const t = Date.now() + 1; if (!pref) { inv.push({ p: '', t }); Object.keys(mem).forEach(k => delete mem[k]); } else [].concat(pref).forEach(p => { inv.push({ p, t }); Object.keys(mem).forEach(k => { if (k.indexOf(p) === 0) delete mem[k]; }); }); if (inv.length > 200) inv.splice(0, 100); };
+  App.purgeCache = () => { inv.push({ p: '', t: Date.now() + 1 }); Object.keys(mem).forEach(k => delete mem[k]); };
 
   /* ---------- Ikon (sprite inline hasil build) ---------- */
   App.hasRole = (...r) => !!(App.state.user && r.some(x => App.state.user.role.indexOf(x) >= 0));

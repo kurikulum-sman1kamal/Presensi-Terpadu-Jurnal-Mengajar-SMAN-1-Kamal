@@ -15,6 +15,7 @@
     { id: 'tugas', t: 'Antrean Tugas', ic: 'pending_actions', grp: 'Kehadiran Saya' },
     { id: 'walas', t: 'Beranda Wali Kelas', ic: 'groups', role: R.W, grp: 'Wali Kelas' },
     { id: 'walas-kehadiran', t: 'Rekap Kehadiran Kelas', ic: 'fact_check', role: R.W, grp: 'Wali Kelas' },
+    { id: 'perangkat', t: 'Persetujuan Perangkat', ic: 'devices', role: R.W, grp: 'Wali Kelas' },
     { id: 'kartu-log', t: 'Absen Kartu & Risiko', ic: 'verified_user', role: R.W, grp: 'Wali Kelas' },
     { id: 'kartu-cetak', t: 'Cetak Kartu Siswa', ic: 'badge', role: R.W, grp: 'Wali Kelas' },
     { id: 'walas-koreksi', t: 'Koreksi & Izin Siswa', ic: 'edit_calendar', role: R.W, grp: 'Wali Kelas' },
